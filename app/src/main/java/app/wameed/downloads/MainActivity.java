@@ -128,6 +128,25 @@ public class MainActivity extends Activity {
             .put("created", c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)));
     }
     public final class Bridge {
+        @JavascriptInterface public String pauseMedia(String id) {
+            try { return media.pause(id) ? "{\"ok\":true}" : "{\"ok\":false}"; }
+            catch (Exception e) { return "{\"error\":" + JSONObject.quote(DownloadRequests.error(e)) + "}"; }
+        }
+        @JavascriptInterface public String resumeMedia(String id) {
+            try {
+                if (!media.resume(id)) return "{\"ok\":false}";
+                try { MediaService.startTransfers(MainActivity.this); }
+                catch (RuntimeException e) { media.pause(id); throw e; }
+                return "{\"ok\":true}";
+            } catch (Exception e) { return "{\"error\":" + JSONObject.quote(DownloadRequests.error(e)) + "}"; }
+        }
+        @JavascriptInterface public String versionName() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (android.content.pm.PackageManager.NameNotFoundException error) {
+                return "";
+            }
+        }
         @JavascriptInterface public void adsPage(String page) { runOnUiThread(() -> bannerAds.setHome("home".equals(page))); }
         @JavascriptInterface public void adPrivacy() { runOnUiThread(() -> bannerAds.showPrivacy()); }
         @JavascriptInterface public String videoQuality() { return DownloadRequests.videoOption(MainActivity.this).name(); }

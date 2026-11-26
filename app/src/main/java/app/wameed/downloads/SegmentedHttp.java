@@ -45,6 +45,7 @@ final class SegmentedHttp {
         progress = throttled(progress);
         HttpURLConnection probe = open(uri, headers);
         probe.setRequestProperty("Range", "bytes=0-65535");
+        long probeStarted = System.nanoTime();
         long total; String validator; boolean ranges;
         byte[] prefix = new byte[0];
         try {
@@ -85,7 +86,8 @@ final class SegmentedHttp {
             monitor.update("direct", 1, "Small file completed in initial request");
             monitor.update("direct", 0, "Small file completed in initial request"); progress.update(total, total); return;
         }
-        count = connectionsFor(total, count);
+        int preferredConnections = connectionsFor(total, count, prefix.length, System.nanoTime() - probeStarted);
+        count = preferredConnections;
         File meta = new File(target + ".segments");
         Properties old = new Properties();
         if (meta.isFile()) try (InputStream in = new FileInputStream(meta)) { old.load(in); }
@@ -108,6 +110,8 @@ final class SegmentedHttp {
         if (!reuse) {
             for (int i=0;i<16;i++) Files.deleteIfExists(new File(target + ".seg" + i).toPath());
         }
+        if (compatible && Boolean.parseBoolean(old.getProperty("preferSingle", "false"))) preferredConnections = 1;
+        if (!compatible) old.remove("preferSingle");
         if (!identity.equals(oldIdentity)) {
             old.setProperty("identity", identity); old.setProperty("prefixHash", signature);
             File tmp = new File(meta + ".tmp");
@@ -117,12 +121,15 @@ final class SegmentedHttp {
         File head = new File(target + ".seg0");
         if (head.length() < prefix.length && prefix.length <= total / count)
             try (FileOutputStream out = new FileOutputStream(head)) { out.write(prefix); }
-        ExecutorService pool = Executors.newFixedThreadPool(count);
+        // Existing checkpoints retain their byte boundaries, even when a
+        // faster single-connection strategy is selected on the current network.
+        int workers = Math.min(count, preferredConnections);
+        ExecutorService pool = Executors.newFixedThreadPool(workers);
         List<Future<?>> tasks = new ArrayList<>(); AtomicLong received = new AtomicLong(); AtomicBoolean failed = new AtomicBoolean();
         AtomicInteger connections = new AtomicInteger();
-        final int parallelism = count;
+        final int parallelism = workers;
         Monitor workerMonitor = (mode, activeCount, reason) -> monitor.update(parallelism == 1 ? "direct" : mode, activeCount,
-            parallelism == 1 ? "Direct transfer for a small file" : reason);
+            parallelism == 1 ? "Adaptive single-connection transfer" : reason);
         BooleanSupplier running = () -> active.getAsBoolean() && !failed.get();
         final long size = total; final String tag = validator; final Progress updates = progress;
         IOException failure = null;
@@ -148,8 +155,31 @@ final class SegmentedHttp {
             finally { monitor.update("single", 0, "Server rejected parallel ranges"); }
             return;
         }
-        if (failure != null) throw failure;
+        if (failure != null) {
+            String message = String.valueOf(failure.getMessage()).toLowerCase(Locale.ROOT);
+            if (workers > 1 && active.getAsBoolean()
+                && message.matches("(?s).*(429|503|timeout|timed out|connection reset|connection closed).*")) {
+                old.setProperty("preferSingle", "true");
+                File tmp = new File(meta + ".tmp");
+                try (FileOutputStream out = new FileOutputStream(tmp)) {
+                    old.store(out, "Wameed resume");
+                    out.getFD().sync();
+                }
+                Files.move(tmp.toPath(), meta.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            throw failure;
+        }
         check(active);
+        if (count == 1) {
+            File part = new File(target + ".seg0");
+            if (part.length() != total) throw new EOFException("Incomplete direct download");
+            try (RandomAccessFile completed = new RandomAccessFile(part, "rw")) {
+                completed.getFD().sync();
+            }
+            Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            progress.update(total, total);
+            return;
+        }
         File merged = new File(target + ".merge");
         try (FileOutputStream out = new FileOutputStream(merged)) {
             byte[] buffer = new byte[65536];
@@ -223,8 +253,19 @@ final class SegmentedHttp {
     }
 
     static int connectionsFor(long total, int requested) {
+        return connectionsFor(total, requested, 0, 0);
+    }
+
+    static int connectionsFor(long total, int requested, int sampleBytes, long sampleNanos) {
         if (requested == 16) return (int)Math.min(16, total);
-        return total <= 1048576 ? 1 : total < 4194304 ? 4 : 8;
+        if (requested <= 1 || total <= 4L * 1024 * 1024) return 1;
+        // Include request setup in the sample. Small estimated transfers
+        // avoid the extra connection setup and assembly overhead.
+        if (sampleBytes > 0 && sampleNanos > 0) {
+            double estimatedSeconds = (double) total / sampleBytes * sampleNanos / 1_000_000_000d;
+            if (estimatedSeconds <= 3.0) return 1;
+        }
+        return total < 16L * 1024 * 1024 ? 4 : 8;
     }
     private static String sourceKey(URI uri) {
         return uri.getScheme() + "://" + uri.getRawAuthority() + uri.getRawPath();

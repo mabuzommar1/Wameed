@@ -13,8 +13,8 @@ android {
         applicationId 'app.wameed.downloads'
         minSdk 29
         targetSdk 36
-        versionCode 17
-        versionName '0.7.4'
+        versionCode 20
+        versionName '0.7.7'
         testInstrumentationRunner 'app.wameed.downloads.DownloadProbe'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
     }

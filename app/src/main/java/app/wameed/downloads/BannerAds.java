@@ -2,6 +2,9 @@ package app.wameed.downloads;
 
 import android.app.Activity;
 import android.content.pm.ApplicationInfo;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -19,6 +22,12 @@ final class BannerAds {
     private boolean destroyed;
     private boolean loading;
     private boolean paused;
+    private boolean consentChecking;
+    private boolean initialized;
+    private int failures;
+    private long retryAt;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable retry = this::start;
 
     BannerAds(Activity activity, LinearLayout parent) {
         this.activity = activity;
@@ -33,17 +42,43 @@ final class BannerAds {
     }
 
     void start() {
-        if (destroyed) return;
+        if (destroyed || paused || !home || loaded || loading || consentChecking) return;
+        if (SystemClock.elapsedRealtime() < retryAt) {
+            scheduleRetry();
+            return;
+        }
+        if (initialized && consent.canRequestAds()) {
+            requestAd();
+            return;
+        }
+        consentChecking = true;
         consent.requestConsentInfoUpdate(activity, new ConsentRequestParameters.Builder().build(),
-            () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity, error -> requestAd()),
-            error -> requestAd());
+            () -> {
+                if (destroyed) return;
+                if (paused || !home) { consentChecking = false; return; }
+                UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity, error -> {
+                    consentChecking = false;
+                    if (consent.canRequestAds()) requestAd();
+                    else if (error != null) failed("Consent form unavailable");
+                });
+            },
+            error -> {
+                consentChecking = false;
+                if (consent.canRequestAds()) requestAd();
+                else failed("Consent connection unavailable");
+            });
     }
 
     private void requestAd() {
-        if (destroyed || loading || !consent.canRequestAds()) return;
+        if (destroyed || paused || !home || loaded || loading || !consent.canRequestAds()) return;
         loading = true;
+        if (initialized) {
+            ad.loadAd(new AdRequest.Builder().build());
+            return;
+        }
         MobileAds.initialize(activity, status -> activity.runOnUiThread(() -> {
             if (destroyed) return;
+            initialized = true;
             ad = new AdView(activity);
             ad.setAdSize(AdSize.BANNER);
             boolean debug = (activity.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
@@ -51,25 +86,53 @@ final class BannerAds {
                 : "ca-app-pub-7281323779944158/2310577256");
             ad.setAdListener(new AdListener() {
                 @Override public void onAdLoaded() {
+                    loading = false;
                     loaded = true;
+                    failures = 0;
+                    retryAt = 0;
+                    handler.removeCallbacks(retry);
                     updateVisibility();
                     android.util.Log.i("WameedAds", "Banner loaded");
                 }
                 @Override public void onAdFailedToLoad(LoadAdError error) {
+                    loading = false;
                     loaded = false;
                     updateVisibility();
-                    android.util.Log.w("WameedAds", "Banner unavailable: " + error.getCode());
+                    failed("Banner unavailable: " + error.getCode());
                 }
             });
             container.addView(ad);
-            ad.loadAd(new AdRequest.Builder().build());
-            if (paused) ad.pause();
+            if (paused || !home) {
+                loading = false;
+                ad.pause();
+            } else ad.loadAd(new AdRequest.Builder().build());
         }));
+    }
+
+    private void failed(String reason) {
+        if (destroyed) return;
+        long delay = Math.min(120000L, 30000L << Math.min(failures++, 2));
+        retryAt = SystemClock.elapsedRealtime() + delay;
+        android.util.Log.w("WameedAds", reason + "; retry in " + delay / 1000 + " seconds");
+        scheduleRetry();
+    }
+
+    private void scheduleRetry() {
+        handler.removeCallbacks(retry);
+        if (!destroyed && !paused && home)
+            handler.postDelayed(retry, Math.max(0, retryAt - SystemClock.elapsedRealtime()));
     }
 
     void setHome(boolean value) {
         home = value;
         updateVisibility();
+        if (home) {
+            if (ad != null && !paused) ad.resume();
+            start();
+        } else {
+            handler.removeCallbacks(retry);
+            if (ad != null) ad.pause();
+        }
     }
 
     private void updateVisibility() {
@@ -79,12 +142,14 @@ final class BannerAds {
 
     void pause() {
         paused = true;
+        handler.removeCallbacks(retry);
         if (ad != null) ad.pause();
     }
 
     void resume() {
         paused = false;
-        if (ad != null) ad.resume();
+        if (ad != null && home) ad.resume();
+        start();
     }
 
     void showPrivacy() {
@@ -94,12 +159,13 @@ final class BannerAds {
         }
         UserMessagingPlatform.showPrivacyOptionsForm(activity, error -> {
             updateVisibility();
-            requestAd();
+            start();
         });
     }
 
     void destroy() {
         destroyed = true;
+        handler.removeCallbacks(retry);
         if (ad != null) ad.destroy();
     }
 }

@@ -67,21 +67,22 @@ function drawJobs(container, jobs, empty) {
     details.append(element('strong', job.name || 'Media file'));
     const size = complete && job.bytes > 0 ? ' · ' + humanSize(job.bytes) : '';
     const percent = job.total > 0 ? Math.min(100, Math.floor(100 * job.bytes / job.total)) : job.progress;
-    const transfer = job.processing && !complete ? 'Converting or saving…'
+    const transfer = job.userPaused ? 'متوقف مؤقتًا'
+      : job.processing && !complete ? 'Converting or saving…'
       : job.status === 2 && job.transferMode === 'resolving' ? 'جاري استخراج رابط الفيديو…'
       : job.status === 2 && job.transferMode === 'connecting' ? 'جاري الاتصال بخادم الملف…'
       : !complete && !failed && typeof percent === 'number' ? label + ' · ' + percent + '%' : label + size;
     details.append(element('small', job.error || transfer));
-    if (job.transferMode === 'parallel' && !job.processing && !failed) {
+    if (job.transferMode === 'parallel' && !job.processing && !failed && !job.userPaused) {
       details.append(element('small', complete ? 'اتصالات متوازية: ' + (job.peakConnections || 0)
         : 'تحميل مقسّم · اتصالات نشطة: ' + (job.activeConnections || 0)));
-    } else if (job.transferMode === 'single' && !complete && !failed) {
+    } else if (job.transferMode === 'single' && !complete && !failed && !job.userPaused) {
       details.append(element('small', 'اتصال واحد · الخادم لا يدعم التقسيم'));
-    } else if (job.transferMode === 'checking' && !complete && !failed) {
+    } else if (job.transferMode === 'checking' && !complete && !failed && !job.userPaused) {
       details.append(element('small', 'فحص الأجزاء المحفوظة قبل الاستئناف'));
-    } else if (job.transferMode === 'direct' && !complete && !failed) {
-      details.append(element('small', 'تحميل مباشر للملف الصغير'));
-    } else if (job.transferMode === 'site' && !complete && !failed) {
+    } else if (job.transferMode === 'direct' && !complete && !failed && !job.userPaused) {
+      details.append(element('small', 'تحميل مباشر · اتصال واحد تلقائيًا'));
+    } else if (job.transferMode === 'site' && !complete && !failed && !job.userPaused) {
       details.append(element('small', 'تحميل عبر الموقع · توازي الأجزاء عند توفرها'));
     }
     if (!complete && !failed) {
@@ -94,6 +95,15 @@ function drawJobs(container, jobs, empty) {
     const row = element('div', '', 'job');
     row.append(element('span', job.type?.startsWith('audio/') ? '♫' : '▶', 'glyph'), details);
     const extracted = typeof job.id === 'string';
+    if (extracted && !complete && !failed) {
+      row.append(action(job.userPaused ? 'استئناف' : 'إيقاف مؤقت', () => {
+        try {
+          const result = JSON.parse(job.userPaused ? bridge.resumeMedia(job.id) : bridge.pauseMedia(job.id));
+          if (result.error) throw Error(result.error);
+          refresh(true);
+        } catch (error) { notice(error.message); }
+      }));
+    }
     if (complete) row.append(action('Open', () => extracted ? bridge.openMedia(job.id) : bridge.open(job.id)));
     if (failed) row.append(action('Retry', () => {
       try {
@@ -180,5 +190,6 @@ $('video-quality').onchange = () => bridge?.setVideoQuality($('video-quality').v
 $('check-updates').disabled = !bridge;
 $('check-updates').onclick = () => bridge?.checkUpdates();
 $('ad-privacy').onclick = () => bridge?.adPrivacy();
+$('app-version').textContent = bridge?.versionName() || '—';
 refresh(true);
 if (bridge) setInterval(refresh, 1200);

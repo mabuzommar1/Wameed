@@ -53,7 +53,7 @@ final class MediaTransfers {
                 JSONObject job = stored.getJSONObject(i);
                 if (job.getInt("status") < 8) {
                     if (job.has("url") && job.has("option")) {
-                        job.put("status", 1);
+                        job.put("status", job.optBoolean("userPaused") ? 4 : 1);
                         job.remove("processing");
                         job.remove("error");
                     } else {
@@ -86,7 +86,7 @@ final class MediaTransfers {
         for (JSONObject job : jobs.values()) {
             String id = job.optString("id");
             int status = job.optInt("status");
-            if ((status != 1 && status != 4) || scheduled.contains(id)) continue;
+            if ((status != 1 && status != 4) || job.optBoolean("userPaused") || scheduled.contains(id)) continue;
             boolean unmetered = job.optBoolean("unmetered");
             String wait = connectionWait(unmetered);
             if (wait != null) {
@@ -246,7 +246,8 @@ final class MediaTransfers {
             boolean retain;
             synchronized (this) {
                 var job = jobs.get(id);
-                retain = job != null && (retry || (job.optInt("status") == 16 && job.has("url")));
+                retain = job != null && (retry || job.optBoolean("userPaused")
+                    || (job.optInt("status") == 16 && job.has("url")));
             }
             if (!retain) {
                 File[] files = directory.listFiles();
@@ -578,6 +579,7 @@ final class MediaTransfers {
     synchronized JSONObject current() {
         JSONObject queued = null;
         for (JSONObject job : jobs.values()) {
+            if (job.optBoolean("userPaused")) continue;
             if (job.optInt("status") == 2) return copy(job);
             if (queued == null && job.optInt("status") < 8) queued = job;
         }
@@ -591,13 +593,42 @@ final class MediaTransfers {
 
     private boolean isActive(String id) {
         JSONObject job = jobs.get(id);
-        return job != null && job.optInt("status") < 8;
+        return job != null && job.optInt("status") < 8 && !job.optBoolean("userPaused");
+    }
+
+    synchronized boolean pause(String id) throws IOException {
+        JSONObject job = jobs.get(id);
+        if (!isActive(id)) return false;
+        boolean running = job.optInt("status") == 2;
+        try {
+            job.put("userPaused", true);
+            job.remove("processing");
+            job.remove("error");
+            job.remove("retryAfter");
+            update(id, 4, null);
+        } catch (org.json.JSONException e) {
+            throw new IOException("Could not pause download.", e);
+        }
+        if (running && converter != null) converter.destroy();
+        if (scheduled.contains(id)) YoutubeDL.INSTANCE.destroyProcessById(id);
+        return true;
+    }
+
+    synchronized boolean resume(String id) throws IOException {
+        JSONObject job = jobs.get(id);
+        if (job == null || !job.optBoolean("userPaused") || job.optInt("status") != 4) return false;
+        if (scheduled.contains(id)) throw new IOException("انتظر لحظات حتى يكتمل الإيقاف المؤقت.");
+        job.remove("userPaused");
+        job.remove("retryAfter");
+        job.remove("error");
+        update(id, 1, null);
+        return true;
     }
 
     synchronized void interrupt() {
         if (converter != null) converter.destroy();
         for (Map.Entry<String, JSONObject> entry : jobs.entrySet()) {
-            if (entry.getValue().optInt("status") < 8) {
+            if (entry.getValue().optInt("status") < 8 && !entry.getValue().optBoolean("userPaused")) {
                 update(entry.getKey(), 16, "Download interrupted. Submit the link again.");
                 DownloadNotifications.finished(context, entry.getValue(), false);
                 YoutubeDL.INSTANCE.destroyProcessById(entry.getKey());
@@ -613,7 +644,7 @@ final class MediaTransfers {
         String uri = job.optString("uri");
         if (!uri.isEmpty()) context.getContentResolver().delete(Uri.parse(uri), null, null);
         jobs.remove(id);
-        if (cleanPartial) {
+        if (cleanPartial && !scheduled.contains(id)) {
             File directory = partialDirectory(id);
             File[] files = directory.listFiles();
             if (files != null) for (File file : files) file.delete();
