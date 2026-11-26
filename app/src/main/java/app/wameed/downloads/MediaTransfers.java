@@ -151,6 +151,7 @@ final class MediaTransfers {
             URI instagram = null;
             File[] instagramParts = directory.listFiles((dir, name) -> name.endsWith(".source"));
             boolean hasInstagramParts = instagramParts != null && instagramParts.length > 0;
+            if (!directMedia) reportConnections(id, "resolving", 0, "Resolving media source");
             boolean legacyOriginal;
             synchronized (this) { legacyOriginal = option == DownloadRequests.Option.ORIGINAL && !jobs.get(id).has("qualityProfile"); }
             try { instagram = legacyOriginal ? InstagramMedia.resolve(url) : InstagramMedia.resolve(url, option.audio ? 0 : option.height); }
@@ -291,7 +292,8 @@ final class MediaTransfers {
         request.addOption("--no-playlist");
         request.addOption("--dump-single-json");
         request.addOption("--skip-download");
-        request.addOption("--socket-timeout", "25");
+        request.addOption("--socket-timeout", "15");
+        request.addOption("--extractor-retries", "1");
         VideoQuality.configure(request, option);
         info = new JSONObject(YoutubeDL.INSTANCE.execute(request, id, (progress, eta, line) -> {
             if (!canRun(id, generation)) YoutubeDL.INSTANCE.destroyProcessById(id);
@@ -372,6 +374,7 @@ final class MediaTransfers {
 
     private void downloadHttp(String id, URI uri, File file, java.util.Map<String, String> headers,
                               long generation, int index, int streams) throws IOException {
+        reportConnections(id, "connecting", 0, "Connecting to media server");
         SegmentedHttp.downloadWithHeaders(uri, file, 8, headers, () -> canRun(id, generation),
             (bytes, total) -> reportProgress(id, total > 0 ? (int)((index + (double)bytes / total) * 100 / streams) : 0,
                 streams == 1 ? bytes : 0, streams == 1 ? total : -1),

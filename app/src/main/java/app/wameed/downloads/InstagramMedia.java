@@ -30,22 +30,36 @@ final class InstagramMedia {
         if (!path.matches()) return null;
         String kind = path.group(1).equals("reels") ? "reel" : path.group(1);
         HttpURLConnection connection = connect(URI.create("https://www.instagram.com/" + kind + "/" + path.group(2) + "/embed/"));
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(8000);
         connection.setRequestProperty("User-Agent", "curl/8.13.0");
         connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
         try (InputStream in = connection.getInputStream()) {
             ByteArrayOutputStream html = new ByteArrayOutputStream();
             byte[] bytes = new byte[16384];
+            int nextCheck = 64 * 1024;
             for (int size; (size = in.read(bytes)) != -1; ) {
                 if (html.size() + size > 4 * 1024 * 1024) break;
                 html.write(bytes, 0, size);
+                if (html.size() >= nextCheck) {
+                    nextCheck = html.size() + 64 * 1024;
+                    String partial = decodePage(html);
+                    if (preferredResolution < 0 || VERSIONS.matcher(partial).find()) {
+                        URI video = selectFromPage(partial, preferredResolution);
+                        if (video != null) return video;
+                    }
+                }
             }
-            String page = new String(html.toByteArray(), StandardCharsets.UTF_8);
-            // The embed serializes its media data inside a JSON string.
-            String decoded = page.replace("\\\"", "\"").replaceAll("\\\\+/", "/").replace("\\\\u", "\\u");
-            return selectFromPage(decoded, preferredResolution);
+            return selectFromPage(decodePage(html), preferredResolution);
         } finally {
             connection.disconnect();
         }
+    }
+
+    private static String decodePage(ByteArrayOutputStream html) {
+        // The embed serializes its media data inside a JSON string.
+        String page = new String(html.toByteArray(), StandardCharsets.UTF_8);
+        return page.replace("\\\"", "\"").replaceAll("\\\\+/", "/").replace("\\\\u", "\\u");
     }
 
     static URI selectFromPage(String decoded, int preferredResolution) {

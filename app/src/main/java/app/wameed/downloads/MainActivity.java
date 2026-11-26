@@ -26,6 +26,7 @@ public class MainActivity extends Activity {
     private DownloadManager downloads;
     private SharedPreferences saved;
     private MediaTransfers media;
+    private BannerAds bannerAds;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -36,7 +37,11 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(0xffffcd26);
         web = new WebView(this);
         web.setBackgroundColor(0xffffcd26);
-        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layout.addView(web, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
+        bannerAds = new BannerAds(this, layout);
+        root.addView(layout, new FrameLayout.LayoutParams(-1, -1));
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -71,9 +76,11 @@ public class MainActivity extends Activity {
         web.loadUrl(PAGE);
         AppUpdates.fromIntent(this, getIntent());
         root.post(() -> DownloadNotifications.requestPermission(this));
+        root.post(() -> bannerAds.start());
     }
     @Override protected void onResume() {
         super.onResume();
+        if (bannerAds != null) bannerAds.resume();
         AppUpdates.check(this, false);
         if (media != null && media.current() != null) {
             TransferRecovery.schedule(this);
@@ -84,6 +91,10 @@ public class MainActivity extends Activity {
                 catch (RuntimeException e) { android.util.Log.w("WameedDownloads", "Pending transfers await system scheduling"); }
             }
         }
+    }
+    @Override protected void onPause() {
+        if (bannerAds != null) bannerAds.pause();
+        super.onPause();
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -117,6 +128,8 @@ public class MainActivity extends Activity {
             .put("created", c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)));
     }
     public final class Bridge {
+        @JavascriptInterface public void adsPage(String page) { runOnUiThread(() -> bannerAds.setHome("home".equals(page))); }
+        @JavascriptInterface public void adPrivacy() { runOnUiThread(() -> bannerAds.showPrivacy()); }
         @JavascriptInterface public String videoQuality() { return DownloadRequests.videoOption(MainActivity.this).name(); }
         @JavascriptInterface public void setVideoQuality(String quality) {
             if ("SMART".equals(quality) || "ORIGINAL".equals(quality)) saved.edit().putString("video_quality", quality).apply();
@@ -221,6 +234,7 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onDestroy() {
+        if (bannerAds != null) bannerAds.destroy();
         AppUpdates.dispose(this);
         web.removeJavascriptInterface("AndroidDownloads"); web.destroy(); super.onDestroy();
     }

@@ -17,6 +17,7 @@ function openLink(url) {
   else window.open(url, '_blank', 'noopener,noreferrer');
 }
 function show(id) {
+  bridge?.adsPage(id);
   for (const button of document.querySelectorAll('[data-page]')) {
     const active = button.dataset.page === id;
     $(button.dataset.page).hidden = !active;
@@ -67,6 +68,8 @@ function drawJobs(container, jobs, empty) {
     const size = complete && job.bytes > 0 ? ' · ' + humanSize(job.bytes) : '';
     const percent = job.total > 0 ? Math.min(100, Math.floor(100 * job.bytes / job.total)) : job.progress;
     const transfer = job.processing && !complete ? 'Converting or saving…'
+      : job.status === 2 && job.transferMode === 'resolving' ? 'جاري استخراج رابط الفيديو…'
+      : job.status === 2 && job.transferMode === 'connecting' ? 'جاري الاتصال بخادم الملف…'
       : !complete && !failed && typeof percent === 'number' ? label + ' · ' + percent + '%' : label + size;
     details.append(element('small', job.error || transfer));
     if (job.transferMode === 'parallel' && !job.processing && !failed) {
@@ -176,5 +179,6 @@ $('video-quality').value = bridge?.videoQuality() || 'SMART';
 $('video-quality').onchange = () => bridge?.setVideoQuality($('video-quality').value);
 $('check-updates').disabled = !bridge;
 $('check-updates').onclick = () => bridge?.checkUpdates();
+$('ad-privacy').onclick = () => bridge?.adPrivacy();
 refresh(true);
 if (bridge) setInterval(refresh, 1200);
