@@ -1,0 +1,32 @@
+plugins {
+    id 'com.android.application' version '9.3.2'
+    id 'com.google.gms.google-services' version '4.6.0'
+}
+android {
+    namespace 'app.wameed.downloads'
+    compileSdk {
+        version = release(36) {
+            minorApiLevel = 1
+        }
+    }
+    defaultConfig {
+        applicationId 'app.wameed.downloads'
+        minSdk 29
+        targetSdk 36
+        versionCode 27
+        versionName '0.7.13-private'
+        testInstrumentationRunner 'app.wameed.downloads.DownloadProbe'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+    }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+
+dependencies {
+    implementation 'com.google.android.gms:play-services-ads:25.5.0'
+    implementation 'com.google.android.ump:user-messaging-platform:4.0.0'
+    implementation platform('com.google.firebase:firebase-bom:35.2.0')
+    implementation 'com.google.firebase:firebase-messaging'
+    implementation 'com.google.firebase:firebase-config'
+    implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
+    implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
+}

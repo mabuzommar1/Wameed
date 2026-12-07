@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'">
+  <title>Wameed Downloads</title>
+  <link rel="stylesheet" href="app.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="top">
+        <img src="mascot.png" alt="" class="logo">
+        <div class="wordmark">W<span>A</span>MEED<small>DOWNLOADS</small></div>
+        <button class="round" id="quick-downloads" aria-label="Open files">↓</button>
+      </div>
+      <form id="link-form">
+        <input id="link" aria-label="Media link" placeholder="Paste a video or audio link" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" required>
+        <button type="button" id="paste">Paste</button>
+        <button type="submit" class="queue" aria-label="Download">↓</button>
+      </form>
+    </header>
+    <main>
+      <p id="notice" role="status" hidden></p>
+      <section id="home">
+        <h1>Popular sites</h1>
+        <div class="sites" id="sites"></div>
+        <div class="hero">
+          <div><small>VIDEO &amp; MUSIC</small><h2>Save it for later.</h2><p>Share or paste a link, then choose audio or video.</p><button id="enter-link">Enter a link <span>→</span></button></div>
+          <img src="mascot.png" alt="">
+        </div>
+        <h2 class="section-title">Recent downloads</h2>
+        <div id="recent" class="jobs"></div>
+      </section>
+      <section id="files" hidden>
+        <h1>My files</h1>
+        <div class="filters" aria-label="File filters">
+          <button data-filter="all" aria-pressed="true">All</button>
+          <button data-filter="progress" aria-pressed="false">Downloading</button>
+          <button data-filter="finished" aria-pressed="false">Downloaded</button>
+        </div>
+        <div id="jobs" class="jobs"></div>
+      </section>
+      <section id="settings" hidden>
+        <h1>Settings</h1>
+        <div class="setting"><label for="theme">Dark appearance</label><input type="checkbox" id="theme"></div>
+        <div class="setting"><label for="wifi">Unmetered connections only</label><input type="checkbox" id="wifi"></div>
+        <div class="setting"><label for="high-parallelism">تحميل الملفات الكبيرة حتى 16 اتصالًا</label><input type="checkbox" id="high-parallelism"></div>
+        <div class="setting"><label for="video-quality">جودة الفيديو عند المشاركة</label><select id="video-quality"><option value="SMART">متوازن · 720p عند توفرها</option><option value="ORIGINAL">أعلى جودة متاحة</option></select></div>
+        <p class="fine">الوضع المتوازن يختار نسخة جاهزة من الموقع. إذا توفرت نسخة واحدة تُحفظ كما هي.</p>
+        <div class="setting"><span>تحديثات وميض</span><button id="check-updates" type="button">فحص التحديثات</button></div>
+        <div class="setting"><span>خصوصية الإعلانات</span><button id="ad-privacy" type="button">إدارة الخصوصية</button></div>
+        <p class="fine">Android saves completed files under Downloads / Wameed.</p>
+        <div class="setting"><span>إصدار وميض</span><strong id="app-version" dir="ltr"></strong></div>
+      </section>
+    </main>
+    <nav aria-label="App sections">
+      <button data-page="home" aria-current="page"><span>⌂</span>Home</button>
+      <button data-page="files"><span>↓</span>Files</button>
+      <button data-page="settings"><span>⚙</span>Settings</button>
+    </nav>
+  </div>
+  <dialog id="format-dialog" aria-labelledby="format-title">
+    <h2 id="format-title">Download as</h2>
+    <p id="format-source"></p>
+    <div class="format-actions">
+      <button type="button" data-format="PREFERRED">Video <small>Saved quality preference</small></button>
+      <button type="button" data-format="ORIGINAL">Video <small>Original quality</small></button>
+      <button type="button" data-format="SMALL">Video <small>480p source when available</small></button>
+      <button type="button" data-format="HIGH">Video <small>1080p source when available</small></button>
+      <button type="button" data-format="AUDIO">Audio <small>Normal (1×)</small></button>
+      <button type="button" data-format="FAST">Audio <small>Fast (1.5×)</small></button>
+    </div>
+    <button type="button" id="format-cancel">Cancel</button>
+  </dialog>
+</body>
+</html>

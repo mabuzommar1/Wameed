@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "433540119605",
+    "project_id": "wameed-87bd4",
+    "storage_bucket": "wameed-87bd4.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:433540119605:android:7990c2ad904b9c8717457c",
+        "android_client_info": {
+          "package_name": "app.wameed.downloads"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCxrnCNfJTZlIAEhhF9GmhQMSakPPq3dvg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
